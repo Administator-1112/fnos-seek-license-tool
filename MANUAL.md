@@ -44,7 +44,7 @@
 |------|------|
 | 权限 | `root`（需要改系统二进制、系统数据库） |
 | 目标二进制 | `/usr/trim/bin/trim_license` |
-| 数据库 | `trim_license_admin@/var/run/postgresql/trim_license`，密码 `5NiZskHRrv6FZqijDgXm` |
+| 数据库 | `trim_license_admin@/var/run/postgresql/trim_license`，密码 `5NiZskHRrv6FZqijDgXm`（硬编码常量，可用 `strings` 动态提取） |
 | 系统命令 | `psql`、`readelf`、`objdump` |
 | Python | `python3` + `cryptography`（AES 加密用） |
 | 服务管理 | `systemctl stop/start trim_license` |
@@ -84,7 +84,7 @@ Seek 应用（Go）
 |------|-----|
 | 二进制 | `/usr/trim/bin/trim_license` |
 | 数据库连接 | `-h /var/run/postgresql -U trim_license_admin -d trim_license` |
-| 数据库密码 | `5NiZskHRrv6FZqijDgXm` |
+| 数据库密码 | `5NiZskHRrv6FZqijDgXm`（**官方二进制的硬编码常量**，见下方提取方法） |
 | AES-256-CBC 密钥 | `2NGvk4D5VH4pu72YDiPJmeo3ee4TLerv`（32 字节） |
 | 加密格式 | `hex(IV(16B) + AES-CBC/PKCS7 密文)` |
 | 默认有效截止 | `4102444800000`（2100-01-01，毫秒） |
@@ -111,6 +111,34 @@ Seek 应用（Go）
 | 成功返回（改写后） | `B0 01 48 81 C4 xx xx xx xx 5D C3`（`mov al,1; ...`） |
 | NOP × 5 | `90 90 90 90 90` |
 
+### 数据库密码说明（固定 · 硬编码）
+
+该密码**不是随机生成**的，而是 fnOS 官方编译时写死在 `trim_license` 二进制里的
+DSN 连接串常量，因此**同版本 fnOS 的所有机器密码相同**：
+
+```
+host=/var/run/postgresql user=trim_license_admin password=5NiZskHRrv6FZqijDgXm dbname=trim_license sslmode=disable
+```
+
+（交叉验证：`trim_open_gateway` 也是同样模式，硬编码 `user=trim_open_gateway password=y4CTEv2YGA`）
+
+**动态提取**（若 fnOS 升级后密码有变，用此法获取，无需猜测）：
+
+```bash
+strings -a /usr/trim/bin/trim_license | grep -oE 'user=[^ ]+ password=[^ ]+ dbname=[^ ]+'
+# → user=trim_license_admin password=<密码> dbname=trim_license
+```
+
+**免密备选**（root 身份，走 postgres 超级用户的 peer 认证，见 pg_hba 的
+`local all postgres peer map=trim_root`）：
+
+```bash
+psql -h /var/run/postgresql -U postgres -d trim_license    # root 无需密码
+```
+
+> 注意：`local all all md5` 决定了用 `trim_license_admin` 连接时**必须**带密码；
+> 只有以 root 切到 postgres 超级用户身份才能免密。
+
 ---
 
 ## 步骤 0：环境检查
@@ -133,7 +161,10 @@ mkdir -p /root/seek-license-backup
 cp -a /usr/trim/bin/trim_license /root/seek-license-backup/trim_license.orig
 md5sum /usr/trim/bin/trim_license /root/seek-license-backup/trim_license.orig
 
-export PGPASSWORD='5NiZskHRrv6FZqijDgXm'
+# 密码固定硬编码在二进制中，动态提取（若已升级版本也可自动适配）
+export PGPASSWORD=$(strings -a /usr/trim/bin/trim_license \
+  | grep -oE 'user=trim_license_admin password=[^ ]+' | sed 's/.*password=//' | head -1)
+
 psql -h /var/run/postgresql -U trim_license_admin -d trim_license \
   -c "\copy license TO '/root/seek-license-backup/license.csv' WITH CSV HEADER"
 cat /root/seek-license-backup/license.csv
@@ -342,7 +373,8 @@ PY
 表结构要点：**所有列都是 NOT NULL**（`created_at` / `updated_at` 无默认值，必须显式给 `now()`）。
 
 ```bash
-export PGPASSWORD='5NiZskHRrv6FZqijDgXm'
+export PGPASSWORD=$(strings -a /usr/trim/bin/trim_license \
+  | grep -oE 'user=trim_license_admin password=[^ ]+' | sed 's/.*password=//' | head -1)
 PSQL="psql -h /var/run/postgresql -U trim_license_admin -d trim_license"
 
 # 取最新 payload hex
@@ -392,7 +424,9 @@ sleep 3
 systemctl is-active trim_license
 
 # 1) 数据库状态
-PGPASSWORD='5NiZskHRrv6FZqijDgXm' psql -h /var/run/postgresql -U trim_license_admin -d trim_license \
+export PGPASSWORD=$(strings -a /usr/trim/bin/trim_license \
+  | grep -oE 'user=trim_license_admin password=[^ ]+' | sed 's/.*password=//' | head -1)
+psql -h /var/run/postgresql -U trim_license_admin -d trim_license \
   -t -A -c "SELECT status, license_code, tag FROM license;"
 ```
 
@@ -432,7 +466,8 @@ cp -a /root/seek-license-backup/trim_license.orig /usr/trim/bin/trim_license
 md5sum /usr/trim/bin/trim_license /root/seek-license-backup/trim_license.orig
 
 # 2) 恢复数据库（若备份含记录）
-export PGPASSWORD='5NiZskHRrv6FZqijDgXm'
+export PGPASSWORD=$(strings -a /usr/trim/bin/trim_license \
+  | grep -oE 'user=trim_license_admin password=[^ ]+' | sed 's/.*password=//' | head -1)
 PSQL="psql -h /var/run/postgresql -U trim_license_admin -d trim_license"
 $PSQL -c "TRUNCATE license;"
 $PSQL -c "\copy license FROM '/root/seek-license-backup/license.csv' WITH CSV HEADER"
@@ -456,7 +491,7 @@ systemctl is-active trim_license
 | `Text file busy` | 服务未停止 | 先 `systemctl stop trim_license`，等 2 秒 |
 | `❌ 未找到` 某个符号 | 版本变化/函数改名 | 用 `pclntab.locate_function(BIN, ['关键字'])` 模糊匹配；或确认 `.gopclntab` 段存在 |
 | 改完没效果 / 服务起不来 | 改错了字节或地址 | 用步骤 8 回滚，重新按步骤 3 定位 |
-| `psql: FATAL: password authentication failed` | 密码/用户不对 | 确认 `PGPASSWORD=5NiZskHRrv6FZqijDgXm`、`-U trim_license_admin -d trim_license` |
+| `psql: FATAL: password authentication failed` | 密码/用户不对 | 用 `strings -a /usr/trim/bin/trim_license \| grep -oE 'user=trim_license_admin password=[^ ]+'` 动态提取密码（官方升级后可能变化），确认 `-U trim_license_admin -d trim_license` |
 | 改了旧地址没作用 | 使用了旧的硬编码地址（升级后地址已变） | 一律用步骤 3 的 pclntab 动态定位 |
 
 ### 快速判断当前二进制是否需要重新 patch
