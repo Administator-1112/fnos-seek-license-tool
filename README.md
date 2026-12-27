@@ -60,6 +60,15 @@
 2. 在飞牛 fnOS 应用中心点击"手动安装"，选择该 fpk 文件
 3. 安装完成后，在桌面或应用中心打开"Seek 许可证工具"
 
+## 手动破解流程
+
+不想安装 fpk、或 fnOS 升级后 patch 失效需要手工重做？见 **[MANUAL.md](MANUAL.md)**：
+
+- 面向人类与 AI Agent 的分步操作手册
+- 含动态定位方法（pclntab 解析，**不硬编码地址**，适配任意版本）
+- 每步都有命令与验证检查点
+- 含回滚方案与排错表
+
 ## 使用
 
 ### Web UI（推荐）
@@ -157,6 +166,7 @@ seek-license-tool/
 ├── cmd/                        # 生命周期脚本
 ├── config/                     # 权限与资源
 ├── manifest                    # 应用元数据
+├── MANUAL.md                   # 手动破解流程（人类 / Agent）
 └── ICON.PNG / ICON_256.PNG     # 应用图标
 ```
 
