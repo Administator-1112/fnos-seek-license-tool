@@ -292,7 +292,7 @@ print(f'合计改写 {total} 处')
 PY
 ```
 
-**检查点**：三个函数都出现改写记录（常见：`LicenseVerify` 3 处、`verifySignedLicense` 4 处、`hardwareBindingMatches` 3 处）。重复执行会输出 `改写 0 处`（幂等）。
+**检查点**：三个函数都出现改写记录（实测某版本：`LicenseVerify` 3 处、`verifySignedLicense` 5 处、`hardwareBindingMatches` 3 处；不同版本处数会变化，以实际输出为准）。重复执行会输出 `改写 0 处`（幂等）。
 
 ---
 
